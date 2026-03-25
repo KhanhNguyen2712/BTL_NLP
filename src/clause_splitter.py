@@ -6,13 +6,25 @@ from typing import Iterable
 from .normalize import protect_legal_numbering, restore_legal_numbering
 
 
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+SENTENCE_SPLIT_RE = re.compile(r'(?<=[.!?])\s+(?=(?:[A-ZÀ-ỴĐ(\"\']))')
 SUBSECTION_ONLY_RE = re.compile(r"^\d+(?:\.\d+)*\.?$")
 FORMY_FRAGMENT_RE = re.compile(
     r"^(?:đồng|tháng|năm|ngày|người thụ hưởng|tài khoản số|tại ngân hàng|nhà ở|đất ở)[\W\d…./]*$",
     re.IGNORECASE,
 )
 LABEL_FRAGMENT_RE = re.compile(r"^(?:[-*]\s+)?[\wÀ-ỹ(). ]+\s*:\s*[.…]*$", re.IGNORECASE)
+LEAD_IN_RE = re.compile(
+    r"^(?:thông tin cụ thể .*?như sau|.*?với thông tin như sau)\s*:?\.*$",
+    re.IGNORECASE,
+)
+SUBJECT_HINT_RE = re.compile(
+    r"^(?:bên\s+[a-z0-9]|bên cho thuê|bên thuê|các bên|hai bên|ông|bà|người|thông báo|việc|trường hợp|nếu|khi)\b",
+    re.IGNORECASE,
+)
+FINITE_VERB_RE = re.compile(
+    r"\b(?:là|được|phải|sẽ|chịu|có quyền|thanh toán|giao|trả|ký|thuê|gia hạn|chấm dứt|bảo đảm|hỗ trợ|thông báo|cam kết|thỏa thuận|bồi thường|lập|gửi|nhận|mang đi|sử dụng)\b",
+    re.IGNORECASE,
+)
 CLAUSE_HINTS = (
     "nếu",
     "khi",
@@ -42,8 +54,32 @@ def split_sentences(text: str) -> list[str]:
     return [restore_legal_numbering(item, replacements) for item in chunks]
 
 
-def is_clause_like(fragment: str) -> bool:
-    lowered = fragment.lower().strip(" .;,:-")
+def normalize_fragment(fragment: str) -> str:
+    fragment = re.sub(r"\s+", " ", fragment).strip(" .;,:-")
+    fragment = re.sub(r"^[-*]\s+", "", fragment)
+    return fragment.strip()
+
+
+def is_lead_in_clause(fragment: str) -> bool:
+    lowered = normalize_fragment(fragment).lower()
+    if not lowered:
+        return False
+    return bool(LEAD_IN_RE.fullmatch(lowered))
+
+
+def has_finite_verb(fragment: str) -> bool:
+    return bool(FINITE_VERB_RE.search(fragment))
+
+
+def has_independent_subject(fragment: str) -> bool:
+    lowered = normalize_fragment(fragment).lower()
+    if not lowered:
+        return False
+    return bool(SUBJECT_HINT_RE.match(lowered))
+
+
+def can_stand_as_clause(fragment: str) -> bool:
+    lowered = normalize_fragment(fragment).lower()
     if not lowered:
         return False
     if len(lowered) < 6:
@@ -56,7 +92,30 @@ def is_clause_like(fragment: str) -> bool:
         return False
     if lowered.startswith("."):
         return False
-    return any(hint in lowered for hint in VERB_HINTS) or "bên " in lowered
+    if is_lead_in_clause(lowered):
+        return False
+    return has_finite_verb(lowered) or "bên " in lowered
+
+
+def is_clause_like(fragment: str) -> bool:
+    lowered = normalize_fragment(fragment).lower()
+    if not can_stand_as_clause(lowered):
+        return False
+    return has_independent_subject(lowered) or lowered.startswith(CLAUSE_HINTS) or "bên " in lowered
+
+
+def should_split_coordination(left: str, right: str) -> bool:
+    left_norm = normalize_fragment(left)
+    right_norm = normalize_fragment(right)
+    if not left_norm or not right_norm:
+        return False
+    if not can_stand_as_clause(left_norm):
+        return False
+    if not can_stand_as_clause(right_norm):
+        return False
+    if not has_independent_subject(right_norm) and not right_norm.lower().startswith(CLAUSE_HINTS):
+        return False
+    return True
 
 
 def _split_on_markers(sentence: str) -> list[str]:
@@ -84,15 +143,21 @@ def _split_on_markers(sentence: str) -> list[str]:
         if len(parts) == 1:
             final_fragments.append(fragment.strip())
             continue
-        for part in parts:
-            final_fragments.append(part.strip())
 
-    return [frag for frag in final_fragments if is_clause_like(frag)]
+        rebuilt: list[str] = [parts[0]]
+        for part in parts[1:]:
+            previous = rebuilt[-1]
+            if should_split_coordination(previous, part):
+                rebuilt.append(part)
+            else:
+                rebuilt[-1] = f"{previous}, và {part}".strip()
+        final_fragments.extend(rebuilt)
+
+    return [frag for frag in final_fragments if can_stand_as_clause(frag)]
 
 
 def postprocess_clause(clause: str) -> str:
-    clause = re.sub(r"\s+", " ", clause).strip(" ,;")
-    clause = re.sub(r"^[-*]\s+", "", clause)
+    clause = normalize_fragment(clause)
     if clause and clause[-1] not in ".!?":
         clause += "."
     return clause
