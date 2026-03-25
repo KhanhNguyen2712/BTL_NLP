@@ -7,6 +7,12 @@ from .normalize import protect_legal_numbering, restore_legal_numbering
 
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+SUBSECTION_ONLY_RE = re.compile(r"^\d+(?:\.\d+)*\.?$")
+FORMY_FRAGMENT_RE = re.compile(
+    r"^(?:đồng|tháng|năm|ngày|người thụ hưởng|tài khoản số|tại ngân hàng|nhà ở|đất ở)[\W\d…./]*$",
+    re.IGNORECASE,
+)
+LABEL_FRAGMENT_RE = re.compile(r"^(?:[-*]\s+)?[\wÀ-ỹ(). ]+\s*:\s*[.…]*$", re.IGNORECASE)
 CLAUSE_HINTS = (
     "nếu",
     "khi",
@@ -37,7 +43,19 @@ def split_sentences(text: str) -> list[str]:
 
 
 def is_clause_like(fragment: str) -> bool:
-    lowered = fragment.lower()
+    lowered = fragment.lower().strip(" .;,:-")
+    if not lowered:
+        return False
+    if len(lowered) < 6:
+        return False
+    if SUBSECTION_ONLY_RE.fullmatch(lowered):
+        return False
+    if FORMY_FRAGMENT_RE.fullmatch(lowered):
+        return False
+    if LABEL_FRAGMENT_RE.fullmatch(lowered):
+        return False
+    if lowered.startswith("."):
+        return False
     return any(hint in lowered for hint in VERB_HINTS) or "bên " in lowered
 
 
@@ -74,6 +92,7 @@ def _split_on_markers(sentence: str) -> list[str]:
 
 def postprocess_clause(clause: str) -> str:
     clause = re.sub(r"\s+", " ", clause).strip(" ,;")
+    clause = re.sub(r"^[-*]\s+", "", clause)
     if clause and clause[-1] not in ".!?":
         clause += "."
     return clause
@@ -89,7 +108,7 @@ def split_into_clauses(paragraphs: Iterable[str]) -> list[str]:
                 candidates = [sentence]
             for candidate in candidates:
                 clause = postprocess_clause(candidate)
-                if clause:
+                if clause and is_clause_like(clause):
                     clauses.append(clause)
 
     return clauses
