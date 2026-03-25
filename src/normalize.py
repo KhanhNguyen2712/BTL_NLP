@@ -71,6 +71,8 @@ def should_skip_line(line: str) -> bool:
         "---***---",
         "HỢP ĐỒNG THUÊ NHÀ",
         "ĐIỀU ",
+        "ĐẠI DIỆN BÊN",
+        "(Ký tên, đóng dấu)",
     )
     if stripped.startswith(skip_prefixes):
         return True
