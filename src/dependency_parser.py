@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from .tokenizer import UndertheseaUnavailableError
 from .tokenizer import dependency_parse as uts_dependency_parse
 
 
@@ -37,8 +36,6 @@ def parse_clauses(clauses: list[str]) -> list[dict]:
     for clause_id, clause in enumerate(clauses, start=1):
         try:
             items.append(parse_clause(clause_id, clause))
-        except UndertheseaUnavailableError:
-            raise
         except Exception as exc:  # noqa: BLE001
             items.append(
                 {

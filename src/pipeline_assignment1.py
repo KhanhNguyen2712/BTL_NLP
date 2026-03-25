@@ -7,7 +7,6 @@ from .clause_splitter import split_into_clauses
 from .dependency_parser import parse_clauses
 from .io_utils import read_text, write_json, write_lines, write_text
 from .normalize import extract_candidate_paragraphs, normalize_text
-from .tokenizer import UndertheseaUnavailableError
 from .np_chunker import build_chunks_output
 
 
@@ -65,14 +64,7 @@ def run_pipeline(input_path: Path, output_dir: Path) -> None:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-
-    try:
-        run_pipeline(args.input, args.output_dir)
-    except UndertheseaUnavailableError as exc:
-        print(f"[ERROR] {exc}")
-        print("[HINT] Chunking cần `underthesea`; dependency parsing thường cần `underthesea[deep]`.")
-        return 1
-
+    run_pipeline(args.input, args.output_dir)
     return 0
 
 
