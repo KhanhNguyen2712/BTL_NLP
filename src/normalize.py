@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 
 LEGAL_NUMBERING_RE = re.compile(r"(?m)\b(\d+(?:\.\d+)+\.)")
@@ -23,6 +24,7 @@ CONTENT_HINT_RE = re.compile(
 
 def normalize_text(text: str) -> str:
     """Normalize raw Vietnamese contract text before clause splitting."""
+    text = unicodedata.normalize("NFC", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("“", '"').replace("”", '"')
     text = text.replace("–", "-").replace("—", "-")

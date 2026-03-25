@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Iterable
 
 from .normalize import protect_legal_numbering, restore_legal_numbering
@@ -19,13 +20,15 @@ LEAD_IN_RE = re.compile(
     re.IGNORECASE,
 )
 SUBJECT_HINT_RE = re.compile(
-    r"^(?:bên\s+[a-z0-9]|bên cho thuê|bên thuê|các bên|hai bên|ông|bà|người|thông báo|việc|trường hợp|nếu|khi)\b",
+    r"^(?:bên\s+[a-z0-9]|một bên|bên cho thuê|bên thuê|các bên|hai bên|ông|bà|người|thông báo|việc|trường hợp|nếu|khi|tất cả|các|hợp đồng|nghĩa vụ|thông tin|bất kỳ)\b",
     re.IGNORECASE,
 )
 FINITE_VERB_RE = re.compile(
     r"\b(?:là|được|phải|sẽ|chịu|có quyền|thanh toán|giao|trả|ký|thuê|gia hạn|chấm dứt|bảo đảm|hỗ trợ|thông báo|cam kết|thỏa thuận|bồi thường|lập|gửi|nhận|mang đi|sử dụng)\b",
     re.IGNORECASE,
 )
+ENUMERATOR_RE = re.compile(r"^(?:\(?[ivx]+\)|[a-z]\.)\s*", re.IGNORECASE)
+LEADING_CONNECTOR_RE = re.compile(r"^(?:và|hoặc)\s+", re.IGNORECASE)
 CLAUSE_HINTS = (
     "nếu",
     "khi",
@@ -56,6 +59,7 @@ def split_sentences(text: str) -> list[str]:
 
 
 def normalize_fragment(fragment: str) -> str:
+    fragment = unicodedata.normalize("NFC", fragment)
     fragment = re.sub(r"\s+", " ", fragment).strip(" .;,:-")
     fragment = re.sub(r"^[-*]\s+", "", fragment)
     return fragment.strip()
@@ -123,6 +127,104 @@ def should_split_coordination(left: str, right: str) -> bool:
     return True
 
 
+def split_then_results(fragment: str) -> list[str]:
+    if re.search(r"\bthì\b", fragment, re.IGNORECASE) is None:
+        return [fragment]
+
+    condition_part, result_part = re.split(r"\bthì\b", fragment, maxsplit=1, flags=re.IGNORECASE)
+    condition = normalize_fragment(condition_part)
+    result = normalize_fragment(result_part)
+    result_parts = [part.strip(" ,;") for part in re.split(r"\s+và\s+", result, flags=re.IGNORECASE) if part.strip(" ,;")]
+
+    if len(result_parts) < 2:
+        return [fragment]
+
+    rebuilt: list[str] = []
+    first_result = result_parts[0]
+    rebuilt.append(f"{condition} thì {first_result}".strip())
+
+    for result_piece in result_parts[1:]:
+        if has_independent_subject(result_piece) or result_piece.lower().startswith(CLAUSE_HINTS):
+            rebuilt.append(f"Trong trường hợp đó, {result_piece}".strip())
+        else:
+            rebuilt[-1] = f"{rebuilt[-1]} và {result_piece}".strip()
+
+    return rebuilt
+
+
+def split_repeated_obligations(fragment: str) -> list[str]:
+    match = re.match(r"^(.*?\bphải\b)\s+(.*?)\s+và\s+phải\s+(.*)$", fragment, flags=re.IGNORECASE)
+    if not match:
+        return [fragment]
+
+    prefix = normalize_fragment(match.group(1))
+    first_action = normalize_fragment(match.group(2))
+    second_action = normalize_fragment(match.group(3))
+    if not prefix or not first_action or not second_action:
+        return [fragment]
+
+    return [
+        f"{prefix} {first_action}".strip(),
+        f"{prefix} {second_action}".strip(),
+    ]
+
+
+def infer_subject_prefix(fragment: str) -> str:
+    normalized = normalize_fragment(fragment)
+    match = FINITE_VERB_RE.search(normalized)
+    if not match:
+        return ""
+    return normalized[: match.start()].strip(" ,;:")
+
+
+def clean_enumerated_item(item: str) -> str:
+    item = normalize_fragment(item)
+    for _ in range(3):
+        updated = ENUMERATOR_RE.sub("", item)
+        updated = LEADING_CONNECTOR_RE.sub("", updated)
+        updated = normalize_fragment(updated)
+        if updated == item:
+            break
+        item = updated
+    return normalize_fragment(item)
+
+
+def split_semicolon_enumeration(fragment: str) -> list[str]:
+    if ":" not in fragment or ";" not in fragment:
+        return [fragment]
+
+    prefix, remainder = fragment.split(":", 1)
+    prefix = normalize_fragment(prefix)
+    items = [clean_enumerated_item(part) for part in remainder.split(";") if clean_enumerated_item(part)]
+
+    if len(items) < 2:
+        return [fragment]
+
+    subject_prefix = infer_subject_prefix(items[0])
+    if subject_prefix and any(not has_independent_subject(item) for item in items[1:]):
+        clauses: list[str] = [items[0]]
+        for item in items[1:]:
+            if has_independent_subject(item):
+                clauses.append(item)
+            else:
+                clauses.append(f"{subject_prefix} {item}".strip())
+        return clauses
+
+    return [f"{prefix}: {item}".strip() for item in items]
+
+
+def expand_special_cases(fragment: str) -> list[str]:
+    expanded: list[str] = [fragment]
+
+    for splitter in (split_then_results, split_repeated_obligations, split_semicolon_enumeration):
+        next_items: list[str] = []
+        for item in expanded:
+            next_items.extend(splitter(item))
+        expanded = next_items
+
+    return expanded
+
+
 def _split_on_markers(sentence: str) -> list[str]:
     """
     Baseline clause splitting by markers and punctuation.
@@ -158,7 +260,11 @@ def _split_on_markers(sentence: str) -> list[str]:
                 rebuilt[-1] = f"{previous}, và {part}".strip()
         final_fragments.extend(rebuilt)
 
-    return [frag for frag in final_fragments if can_stand_as_clause(frag)]
+    expanded_fragments: list[str] = []
+    for fragment in final_fragments:
+        expanded_fragments.extend(expand_special_cases(fragment))
+
+    return [frag for frag in expanded_fragments if can_stand_as_clause(frag)]
 
 
 def postprocess_clause(clause: str) -> str:
