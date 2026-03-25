@@ -8,6 +8,7 @@ from .normalize import protect_legal_numbering, restore_legal_numbering
 
 SENTENCE_SPLIT_RE = re.compile(r'(?<=[.!?])\s+(?=(?:[A-ZÀ-ỴĐ(\"\']))')
 SUBSECTION_ONLY_RE = re.compile(r"^\d+(?:\.\d+)*\.?$")
+SECTION_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)+\.\s*")
 FORMY_FRAGMENT_RE = re.compile(
     r"^(?:đồng|tháng|năm|ngày|người thụ hưởng|tài khoản số|tại ngân hàng|nhà ở|đất ở)[\W\d…./]*$",
     re.IGNORECASE,
@@ -58,6 +59,10 @@ def normalize_fragment(fragment: str) -> str:
     fragment = re.sub(r"\s+", " ", fragment).strip(" .;,:-")
     fragment = re.sub(r"^[-*]\s+", "", fragment)
     return fragment.strip()
+
+
+def strip_section_prefix(fragment: str) -> str:
+    return SECTION_PREFIX_RE.sub("", fragment, count=1).strip()
 
 
 def is_lead_in_clause(fragment: str) -> bool:
@@ -158,6 +163,7 @@ def _split_on_markers(sentence: str) -> list[str]:
 
 def postprocess_clause(clause: str) -> str:
     clause = normalize_fragment(clause)
+    clause = strip_section_prefix(clause)
     if clause and clause[-1] not in ".!?":
         clause += "."
     return clause
