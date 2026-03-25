@@ -1,40 +1,92 @@
 from __future__ import annotations
 
 from .tokenizer import chunk as uts_chunk
-from .tokenizer import word_tokenize
+
+NOMINAL_VP_CONTINUATION_PAIRS = {
+    ("tiền", "thuê"),
+    ("hợp_đồng", "thuê"),
+    ("thời_hạn", "thuê"),
+    ("tài_sản", "thuê"),
+    ("quyền", "sử_dụng"),
+    ("đề_nghị", "gia_hạn"),
+}
 
 
-def clause_to_iob_rows(clause: str) -> list[tuple[str, str]]:
+def split_chunk_text(text: str) -> list[str]:
     """
-    Convert a clause into token-level IOB rows focused on noun phrases.
+    Split phrase-level chunk text into visible word-level tokens.
 
-    Strategy:
-    - Use `underthesea.chunk` to get phrase-level chunk tags.
-    - Re-tokenize each phrase using `underthesea.word_tokenize`.
-    - Keep only `NP` chunks as `B-NP/I-NP`; map the rest to `O`.
-
-    TODO:
-    - Kiểm tra lại cách underthesea gộp multi-word tokens trên dữ liệu hợp đồng.
-    - Thêm post-processing cho các span pháp lý như `Bên A`, `Bên B`,
-      `Giấy chứng nhận quyền sử dụng đất`.
-    - Cân nhắc sửa các trường hợp underthesea gán `B-NP` cho trạng ngữ thời gian
-      nhưng bài của bạn không muốn xem đó là danh ngữ mục tiêu.
+    underthesea may return multi-word words joined by `_` such as `toan_bo`.
+    The assignment output expects visible words, so `_` is expanded again.
     """
-    chunk_rows = uts_chunk(clause)
+    tokens: list[str] = []
+
+    for part in text.split():
+        pieces = [piece for piece in part.split("_") if piece]
+        if pieces:
+            tokens.extend(pieces)
+
+    return tokens
+
+
+def normalize_phrase_key(text: str) -> str:
+    return "_".join(split_chunk_text(text)).lower()
+
+
+def should_extend_np_with_non_np(
+    previous_phrase_key: str | None,
+    current_phrase_key: str,
+    chunk_tag: str,
+) -> bool:
+    if not chunk_tag.endswith("VP"):
+        return False
+    if previous_phrase_key is None:
+        return False
+    return (previous_phrase_key, current_phrase_key) in NOMINAL_VP_CONTINUATION_PAIRS
+
+
+def chunk_rows_to_iob_rows(chunk_rows: list[tuple[str, str, str]]) -> list[tuple[str, str]]:
+    """
+    Convert phrase-level chunk rows into token-level IOB rows.
+
+    Rules:
+    - Only NP chunks remain as `B-NP/I-NP`.
+    - Consecutive NP chunks are merged into one continuous NP span.
+    - All non-NP chunks are mapped to `O`.
+    """
     rows: list[tuple[str, str]] = []
+    in_np_span = False
+    previous_np_phrase_key: str | None = None
 
     for phrase_text, _pos_tag, chunk_tag in chunk_rows:
-        tokens = word_tokenize(phrase_text)
+        tokens = split_chunk_text(phrase_text)
+        if not tokens:
+            continue
+
+        phrase_key = normalize_phrase_key(phrase_text)
 
         if chunk_tag.endswith("NP"):
             for index, token in enumerate(tokens):
-                label = "B-NP" if index == 0 else "I-NP"
+                label = "B-NP" if index == 0 and not in_np_span else "I-NP"
                 rows.append((token, label))
+            in_np_span = True
+            previous_np_phrase_key = phrase_key
+        elif in_np_span and should_extend_np_with_non_np(previous_np_phrase_key, phrase_key, chunk_tag):
+            for token in tokens:
+                rows.append((token, "I-NP"))
+            previous_np_phrase_key = phrase_key
         else:
             for token in tokens:
                 rows.append((token, "O"))
+            in_np_span = False
+            previous_np_phrase_key = None
 
     return rows
+
+
+def clause_to_iob_rows(clause: str) -> list[tuple[str, str]]:
+    chunk_rows = uts_chunk(clause)
+    return chunk_rows_to_iob_rows(chunk_rows)
 
 
 def build_chunks_output(clauses: list[str]) -> list[str]:
