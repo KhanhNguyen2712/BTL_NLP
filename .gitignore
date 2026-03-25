@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+output/debug/*.txt
+docs/
+main.py
+split_bilingual_txt.py
