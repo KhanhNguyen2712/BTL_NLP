@@ -1,4 +1,7 @@
 from __future__ import annotations
+import os
+# Force torch/underthesea to ignore CUDA before they are imported.
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
 from .tokenizer import dependency_parse as uts_dependency_parse
 
