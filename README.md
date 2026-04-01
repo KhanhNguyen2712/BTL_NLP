@@ -1,73 +1,83 @@
 # BTL NLP - Assignment 1
 
-Triển khai `Assignment 1` cho bài toán xử lý hợp đồng pháp lý tiếng Việt, gồm:
+Pipeline xử lý hợp đồng pháp lý cho cả tiếng Việt và tiếng Anh.
 
-1. Tách mệnh đề
-2. Phân cụm danh từ theo IOB
-3. Phân tích phụ thuộc
+## Phạm vi
 
-## Cấu trúc chính
+Assignment 1 gồm 3 tác vụ:
 
-```text
-BTL_NLP/
-├── input/
-├── output/
-├── scripts/
-├── src/
-├── tests/
-├── pipeline_assignment1.py
-└── requirements.txt
-```
+1. Clause splitting
+2. Noun phrase chunking theo IOB
+3. Dependency parsing
 
-## Thành phần đã hiện thực
+## Kiến trúc
 
-- [src/normalize.py](/home/khanh2k5/projects/BTL_NLP/src/normalize.py): chuẩn hóa văn bản hợp đồng
-- [src/clause_splitter.py](/home/khanh2k5/projects/BTL_NLP/src/clause_splitter.py): tách câu và tách mệnh đề
-- [src/np_chunker.py](/home/khanh2k5/projects/BTL_NLP/src/np_chunker.py): chuyển output `underthesea.chunk` về token-level `B-NP/I-NP/O`
-- [src/dependency_parser.py](/home/khanh2k5/projects/BTL_NLP/src/dependency_parser.py): chuẩn hóa output dependency về JSON
-- [src/pipeline_assignment1.py](/home/khanh2k5/projects/BTL_NLP/src/pipeline_assignment1.py): pipeline end-to-end
+- `vi`: `underthesea` + heuristic tiếng Việt
+- `en`: `nltk` cho preprocessing/chunking, `spaCy` cho dependency parsing
+- orchestration chung nằm trong `src/pipeline/`
 
 ## Cài đặt
 
 ```bash
 pip install -r requirements.txt
 pip install "underthesea[deep]"
+python -m spacy download en_core_web_sm
+```
+
+Tài nguyên NLTK cần có:
+
+```python
+import nltk
+nltk.download("punkt")
+nltk.download("punkt_tab")
+nltk.download("averaged_perceptron_tagger_eng")
 ```
 
 ## Chạy pipeline
 
-Chạy toàn bộ Assignment 1:
+Mặc định chạy cả hai ngôn ngữ:
 
 ```bash
 python3 pipeline_assignment1.py
 ```
 
-Hoặc:
+Chạy riêng từng ngôn ngữ:
 
 ```bash
-python3 -m src.pipeline_assignment1
+python3 pipeline_assignment1.py --langs vi
+python3 pipeline_assignment1.py --langs en
+```
+
+Ghi đè input:
+
+```bash
+python3 pipeline_assignment1.py \
+  --langs vi,en \
+  --input-vi input/raw_contracts_vi.txt \
+  --input-en input/raw_contracts_en.txt \
+  --output-dir output
 ```
 
 ## Output
 
-Pipeline sinh các file chính:
+Output được tách theo ngôn ngữ:
 
-- `output/clauses.txt`
-- `output/chunks.txt`
-- `output/dependency.json`
-- `output/debug/normalized.txt`
-- `output/debug/paragraphs.txt`
+```text
+output/
+  vi/
+    clauses.txt
+    chunks.txt
+    dependency.json
+    debug/
+  en/
+    clauses.txt
+    chunks.txt
+    dependency.json
+    debug/
+```
 
 ## Test
 
-Hiện có test cho logic noun phrase chunking:
-
 ```bash
-python3 -m unittest tests.test_np_chunker -v
+python3 -m unittest discover -s tests -v
 ```
-
-## Ghi chú
-
-- Đầu vào mặc định: `input/raw_contracts_vi.txt`
-- Noun phrase chunking dùng `underthesea` kết hợp hậu xử lý rule-based cho văn bản pháp lý
-- Dependency parsing dùng `underthesea[deep]`

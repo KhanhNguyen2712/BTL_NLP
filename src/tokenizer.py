@@ -1,25 +1,7 @@
-from __future__ import annotations
+from .languages.vi.tokenizer import chunk
+from .languages.vi.tokenizer import dependency_parse
+from .languages.vi.tokenizer import pos_tag
+from .languages.vi.tokenizer import sent_tokenize
+from .languages.vi.tokenizer import word_tokenize
 
-import underthesea
-
-def sent_tokenize(text: str) -> list[str]:
-    if hasattr(underthesea, "sent_tokenize"):
-        return list(underthesea.sent_tokenize(text))
-    return [text]
-
-
-def word_tokenize(text: str) -> list[str]:
-    tokens = underthesea.word_tokenize(text)
-    return list(tokens)
-
-
-def pos_tag(text: str) -> list[tuple[str, str]]:
-    return list(underthesea.pos_tag(text))
-
-
-def chunk(text: str) -> list[tuple[str, str, str]]:
-    return list(underthesea.chunk(text))
-
-
-def dependency_parse(text: str) -> list[tuple[str, int, str]]:
-    return list(underthesea.dependency_parse(text))
+__all__ = ["sent_tokenize", "word_tokenize", "pos_tag", "chunk", "dependency_parse"]

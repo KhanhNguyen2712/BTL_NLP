@@ -1,7 +1,7 @@
 __pycache__/
-*.pyc
-output/debug/*.txt
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.vscode/
+output/
 docs/
-main.py
-split_bilingual_txt.py
-scripts/

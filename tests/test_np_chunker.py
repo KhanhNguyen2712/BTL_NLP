@@ -1,24 +1,11 @@
 from __future__ import annotations
 
-import importlib
-import sys
-import types
 import unittest
 from unittest.mock import patch
 
-
-fake_underthesea = types.SimpleNamespace(
-    chunk=lambda _text: [],
-    word_tokenize=lambda text: text.split(),
-    pos_tag=lambda _text: [],
-    dependency_parse=lambda _text: [],
-)
-sys.modules.setdefault("underthesea", fake_underthesea)
-
-np_chunker = importlib.import_module("src.np_chunker")
-chunk_rows_to_iob_rows = np_chunker.chunk_rows_to_iob_rows
-clause_to_iob_rows = np_chunker.clause_to_iob_rows
-split_chunk_text = np_chunker.split_chunk_text
+from src.languages.vi.chunker import chunk_rows_to_iob_rows
+from src.languages.vi.chunker import clause_to_iob_rows
+from src.languages.vi.chunker import split_chunk_text
 
 
 class SplitChunkTextTests(unittest.TestCase):
@@ -120,7 +107,7 @@ class ChunkRowsToIobRowsTests(unittest.TestCase):
 
 
 class ClauseToIobRowsTests(unittest.TestCase):
-    @patch("src.np_chunker.uts_chunk")
+    @patch("src.languages.vi.chunker.uts_chunk")
     def test_clause_to_iob_rows_uses_chunk_post_processing_rules(self, mock_chunk) -> None:
         mock_chunk.return_value = [
             ("Bên", "N", "B-NP"),
